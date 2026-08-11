@@ -19,7 +19,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: FireBall1725/IssueForge@v1
+      - uses: FireBall1725/IssueForge@v3
         with:
           bundle-id: com.example.yourapp
           asc-issuer-id: ${{ secrets.ASC_ISSUER_ID }}
