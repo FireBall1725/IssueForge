@@ -1,3 +1,4 @@
+import * as core from "@actions/core";
 import type { Octokit } from "@octokit/rest";
 import type { IssueCandidate } from "../types.js";
 import { buildDedupMarker, type DedupIndex } from "./dedup.js";
@@ -9,12 +10,13 @@ export async function processCandidate(
   owner: string,
   repo: string,
   candidate: IssueCandidate,
-  index: DedupIndex
+  index: DedupIndex,
+  dryRun = false
 ): Promise<ProcessResult> {
   const { dedup } = candidate;
 
   if (dedup.strategy === "always-new") {
-    await createIssue(octokit, owner, repo, candidate);
+    await createIssue(octokit, owner, repo, candidate, dryRun);
     return "created";
   }
 
@@ -22,6 +24,10 @@ export async function processCandidate(
 
   if (existing !== null) {
     if (dedup.strategy === "merge") {
+      if (dryRun) {
+        core.info(`[dry-run] would comment on #${existing}: ${candidate.title}`);
+        return "updated";
+      }
       await octokit.rest.issues.createComment({
         owner,
         repo,
@@ -30,10 +36,11 @@ export async function processCandidate(
       });
       return "updated";
     }
+    core.info(`Already filed as #${existing}: ${candidate.title}`);
     return "skipped";
   }
 
-  const created = await createIssue(octokit, owner, repo, candidate);
+  const created = await createIssue(octokit, owner, repo, candidate, dryRun);
   index.record(candidate.sourceType, dedup.key, created);
   return "created";
 }
@@ -42,12 +49,21 @@ async function createIssue(
   octokit: Octokit,
   owner: string,
   repo: string,
-  candidate: IssueCandidate
+  candidate: IssueCandidate,
+  dryRun: boolean
 ): Promise<number> {
   const marker =
     candidate.dedup.strategy !== "always-new"
       ? `\n\n${buildDedupMarker(candidate.sourceType, candidate.dedup.key)}`
       : "";
+
+  if (dryRun) {
+    core.info(`[dry-run] would file: ${candidate.title}`);
+    core.info(`[dry-run]     labels: ${candidate.labels.join(", ")}`);
+    // A negative number can never collide with a real issue, so recording it in
+    // the index still dedups within the run without implying an issue exists.
+    return -1;
+  }
 
   const { data } = await octokit.rest.issues.create({
     owner,

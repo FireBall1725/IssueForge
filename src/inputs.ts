@@ -80,6 +80,8 @@ export function parseInputs(): ActionInputs {
       return false;
     });
 
+  const dryRun = (core.getInput("dry-run") || "false").trim().toLowerCase() === "true";
+
   const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? "").split("/");
   if (!owner || !repo) {
     throw new Error("GITHUB_REPOSITORY is not set");
@@ -96,6 +98,7 @@ export function parseInputs(): ActionInputs {
     intervalHours,
     labelsPrefix,
     diagnosticTypes,
+    dryRun,
     owner,
     repo,
   };

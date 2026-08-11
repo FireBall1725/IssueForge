@@ -43,6 +43,7 @@ export interface ActionInputs {
   intervalHours: number;
   labelsPrefix: string;
   diagnosticTypes: string[];
+  dryRun: boolean;
   owner: string;
   repo: string;
 }

@@ -109,7 +109,11 @@ async function main(): Promise<void> {
     core.info(`Resolved bundle-id ${inputs.bundleId} to app ${appId}`);
   }
 
-  await ensureLabels(octokit, inputs.owner, inputs.repo, inputs.labelsPrefix);
+  if (inputs.dryRun) {
+    core.warning("dry-run is on: nothing will be written to this repository.");
+  } else {
+    await ensureLabels(octokit, inputs.owner, inputs.repo, inputs.labelsPrefix);
+  }
 
   const index = await DedupIndex.load(octokit, inputs.owner, inputs.repo, inputs.labelsPrefix);
   core.info(`Dedup index holds ${index.size} previously filed markers`);
@@ -118,7 +122,7 @@ async function main(): Promise<void> {
   core.info(`IssueForge: ${sources.length} sources enabled (${inputs.sources.join(", ")})`);
 
   const processFn: ProcessFn = (candidate) =>
-    processCandidate(octokit, inputs.owner, inputs.repo, candidate, index);
+    processCandidate(octokit, inputs.owner, inputs.repo, candidate, index, inputs.dryRun);
   const results = await runSources(sources, processFn);
 
   const totalCreated = results.reduce((sum, r) => sum + r.issuesCreated, 0);

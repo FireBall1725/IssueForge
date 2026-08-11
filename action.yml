@@ -41,6 +41,10 @@ inputs:
     description: 'Diagnostic signature types to collect: HANGS, DISK_WRITES, LAUNCHES'
     required: false
     default: 'HANGS'
+  dry-run:
+    description: 'Log what would be filed without writing anything to the repo'
+    required: false
+    default: 'false'
 
 outputs:
   issues-created:

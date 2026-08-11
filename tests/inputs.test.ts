@@ -22,6 +22,7 @@ const BASE: Record<string, string> = {
   "interval-hours": "24",
   "labels-prefix": "issue-forge",
   "diagnostic-types": "HANGS",
+  "dry-run": "false",
 };
 
 function withInputs(overrides: Record<string, string> = {}) {
@@ -113,6 +114,17 @@ describe("parseInputs", () => {
     const inputs = parseInputs();
     expect(inputs.diagnosticTypes).toEqual(["HANGS", "LAUNCHES"]);
     expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("CRASH"));
+  });
+
+  it("defaults dry-run to off", () => {
+    expect(parseInputs().dryRun).toBe(false);
+  });
+
+  it("treats only the literal string true as dry-run", () => {
+    withInputs({ "dry-run": "TRUE" });
+    expect(parseInputs().dryRun).toBe(true);
+    withInputs({ "dry-run": "yes" });
+    expect(parseInputs().dryRun).toBe(false);
   });
 
   it("throws when GITHUB_REPOSITORY is missing", () => {

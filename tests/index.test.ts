@@ -79,6 +79,7 @@ describe("buildSources", () => {
       intervalHours: 24,
       labelsPrefix: "issue-forge",
       diagnosticTypes: ["HANGS"],
+      dryRun: false,
       owner: "o",
       repo: "r",
     };

@@ -61,8 +61,11 @@ There is no source for App Store crash reports, because there is no App Store Co
 | `interval-hours` | No | `24` | Ignore feedback older than this. Does not apply to `submission` or `diagnostics` |
 | `labels-prefix` | No | `issue-forge` | Prefix for auto-created labels |
 | `diagnostic-types` | No | `HANGS` | Any of `HANGS`, `DISK_WRITES`, `LAUNCHES` |
+| `dry-run` | No | `false` | Log what would be filed and write nothing |
 
 Set `interval-hours` comfortably longer than your cron period. Scheduled workflows on GitHub can fire late, sometimes by more than an hour, and anything that falls outside the window is never picked up. Overlap is free: deduplication catches the repeats.
+
+Run it once with `dry-run: true` before letting it loose on a repo. It reads App Store Connect, resolves deduplication against your existing issues, and prints every issue it would file to the job log without creating labels, issues, or comments.
 
 ## Outputs
 
