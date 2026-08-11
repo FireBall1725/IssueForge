@@ -1,19 +1,17 @@
+import type { AscClient } from "../asc/client.js";
+import type { AppStoreVersionAttributes, AscListResponse, AscResource } from "../asc/types.js";
+import { detailsTable, isoDate } from "../format.js";
 import type { IssueCandidate, Source } from "../types.js";
-import { generateAscToken } from "./asc-auth.js";
 
-export interface AppStoreVersion {
-  id: string;
-  attributes: {
-    versionString: string;
-    appStoreState: string;
-    createdDate: string;
-  };
-}
-
+/**
+ * States worth opening an issue for. Everything else (PREPARE_FOR_SUBMISSION,
+ * WAITING_FOR_REVIEW, IN_REVIEW …) is transient noise on the way to one of these.
+ */
 export const RELEVANT_STATES = new Set([
   "REJECTED",
-  "READY_FOR_DISTRIBUTION",
   "DEVELOPER_REJECTED",
+  "METADATA_REJECTED",
+  "READY_FOR_DISTRIBUTION",
   "REMOVED_FROM_SALE",
 ]);
 
@@ -21,54 +19,59 @@ export function isRelevantStatusChange(state: string): boolean {
   return RELEVANT_STATES.has(state);
 }
 
-export function formatSubmissionIssue(version: AppStoreVersion, labelsPrefix: string = "issue-forge"): IssueCandidate {
-  const { versionString, appStoreState, createdDate } = version.attributes;
+const FRIENDLY_STATES: Record<string, string> = {
+  REJECTED: "Rejected",
+  DEVELOPER_REJECTED: "Rejected by developer",
+  METADATA_REJECTED: "Metadata rejected",
+  READY_FOR_DISTRIBUTION: "Approved",
+  REMOVED_FROM_SALE: "Removed from sale",
+};
 
-  const isRejected = appStoreState === "REJECTED" || appStoreState === "DEVELOPER_REJECTED";
-  const isApproved = appStoreState === "READY_FOR_DISTRIBUTION";
+export function formatSubmissionIssue(
+  version: AscResource<AppStoreVersionAttributes>,
+  labelsPrefix = "issue-forge"
+): IssueCandidate {
+  const attrs = version.attributes ?? {};
+  const versionString = attrs.versionString ?? "unknown";
+  const state = attrs.appStoreState ?? attrs.appVersionState ?? "UNKNOWN";
 
-  const statusLabel = isRejected ? "status:rejected" : isApproved ? "status:approved" : `status:${appStoreState.toLowerCase()}`;
+  const isRejected = state.endsWith("REJECTED");
+  const isApproved = state === "READY_FOR_DISTRIBUTION";
+  const displayState = FRIENDLY_STATES[state] ?? state;
+
+  const statusLabel = isRejected
+    ? "status:rejected"
+    : isApproved
+      ? "status:approved"
+      : `status:${state.toLowerCase().replace(/_/g, "-")}`;
+
   const labels = [labelsPrefix, `${labelsPrefix}:submission`, statusLabel];
+  labels.push(isRejected ? "priority:critical" : "priority:normal");
+
+  const table = detailsTable([
+    ["Version", versionString],
+    ["State", state],
+    ["Platform", attrs.platform],
+    ["Created", isoDate(attrs.createdDate)],
+  ]);
+
+  const sections = ["## App Review result", "", table];
 
   if (isRejected) {
-    labels.push("priority:critical");
-  } else {
-    labels.push("priority:normal");
-  }
-
-  let displayState: string;
-  if (isRejected) {
-    displayState = "Rejected";
-  } else if (isApproved) {
-    displayState = "Approved";
-  } else {
-    displayState = appStoreState;
-  }
-
-  const date = new Date(createdDate).toISOString().split("T")[0];
-
-  let body = `## App Store 審査結果
-
-| 項目 | 内容 |
-|------|------|
-| バージョン | v${versionString} |
-| ステータス | ${appStoreState} |
-| 日付 | ${date} |
-
-`;
-
-  if (isRejected) {
-    body += `> **注意**: リジェクトされました。Resolution Center で詳細を確認してください。
-> https://appstoreconnect.apple.com/apps
-`;
+    sections.push(
+      "",
+      "Apple rejected this version. The reasons are in Resolution Center, not in the API:",
+      "",
+      "<https://appstoreconnect.apple.com/apps>"
+    );
   }
 
   return {
     sourceType: "submission",
     title: `[Submission] v${versionString} ${displayState}`,
-    body,
+    body: sections.join("\n"),
     labels,
-    dedup: { strategy: "create-once", key: `${versionString}-${appStoreState}` },
+    dedup: { strategy: "create-once", key: `${versionString}-${state}` },
   };
 }
 
@@ -76,31 +79,22 @@ export class AppStoreSubmissionSource implements Source {
   readonly name = "appstore-submission";
 
   constructor(
+    private readonly client: AscClient,
     private readonly appId: string,
-    private readonly issuerId: string,
-    private readonly keyId: string,
-    private readonly privateKey: string,
-    private readonly labelsPrefix: string = "issue-forge",
+    private readonly labelsPrefix = "issue-forge"
   ) {}
 
   async fetch(): Promise<IssueCandidate[]> {
-    const token = generateAscToken(this.issuerId, this.keyId, this.privateKey);
-    const url = `https://api.appstoreconnect.apple.com/v1/apps/${this.appId}/appStoreVersions?limit=5`;
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-    });
+    const response = await this.client.get<AscListResponse<AppStoreVersionAttributes>>(
+      `/v1/apps/${this.appId}/appStoreVersions`,
+      { limit: 5 }
+    );
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new Error(`App Store Connect API error: ${response.status} ${response.statusText}${body ? ` — ${body}` : ""}`);
-    }
-
-    const data = (await response.json()) as { data: AppStoreVersion[] };
-    return data.data
-      .filter((v) => isRelevantStatusChange(v.attributes.appStoreState))
-      .map((v) => formatSubmissionIssue(v, this.labelsPrefix));
+    return response.data
+      .filter((version) => {
+        const state = version.attributes?.appStoreState ?? version.attributes?.appVersionState ?? "";
+        return isRelevantStatusChange(state);
+      })
+      .map((version) => formatSubmissionIssue(version, this.labelsPrefix));
   }
 }

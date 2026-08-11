@@ -1,7 +1,13 @@
 {
   "name": "issue-forge",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
+  "license": "MIT",
+  "author": "FireBall1725",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FireBall1725/IssueForge.git"
+  },
   "scripts": {
     "build": "ncc build src/index.ts -o dist --minify",
     "start": "tsx src/index.ts",

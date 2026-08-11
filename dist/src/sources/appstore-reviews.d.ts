@@ -1,29 +1,13 @@
+import type { AscClient } from "../asc/client.js";
+import type { AscResource, CustomerReviewAttributes } from "../asc/types.js";
 import type { IssueCandidate, Source } from "../types.js";
-export interface AppStoreReview {
-    id: string;
-    attributes: {
-        rating: number;
-        title: string;
-        body: string;
-        reviewerNickname: string;
-        createdDate: string;
-    };
-    relationships: {
-        response: {
-            data: null | unknown;
-        };
-    };
-}
-export declare function formatReviewIssue(review: AppStoreReview, appVersion: string, labelsPrefix?: string): IssueCandidate;
+export declare function formatReviewIssue(review: AscResource<CustomerReviewAttributes>, labelsPrefix?: string): IssueCandidate;
 export declare class AppStoreReviewsSource implements Source {
+    private readonly client;
     private readonly appId;
-    private readonly issuerId;
-    private readonly keyId;
-    private readonly privateKey;
-    private readonly appVersion;
     private readonly intervalHours;
     private readonly labelsPrefix;
     readonly name = "appstore-reviews";
-    constructor(appId: string, issuerId: string, keyId: string, privateKey: string, appVersion?: string, intervalHours?: number, labelsPrefix?: string);
+    constructor(client: AscClient, appId: string, intervalHours: number, labelsPrefix?: string);
     fetch(): Promise<IssueCandidate[]>;
 }

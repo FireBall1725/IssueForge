@@ -1,65 +1,37 @@
+import type { AscClient } from "../asc/client.js";
+import type { AscListResponse, AscResource, CustomerReviewAttributes } from "../asc/types.js";
+import { detailsTable, isoDate, sanitize, titleExcerpt } from "../format.js";
 import type { IssueCandidate, Source } from "../types.js";
-import { generateAscToken } from "./asc-auth.js";
 
-function sanitizeForMarkdown(text: string): string {
-  return text
-    .replace(/<!--/g, '&lt;!--')
-    .replace(/-->/g, '--&gt;')
-    .replace(/\|/g, '\\|');
-}
-
-export interface AppStoreReview {
-  id: string;
-  attributes: {
-    rating: number;
-    title: string;
-    body: string;
-    reviewerNickname: string;
-    createdDate: string;
-  };
-  relationships: {
-    response: { data: null | unknown };
-  };
-}
-
-export function formatReviewIssue(review: AppStoreReview, appVersion: string, labelsPrefix: string = "issue-forge"): IssueCandidate {
-  const { rating, createdDate } = review.attributes;
-  const title = sanitizeForMarkdown(review.attributes.title);
-  const body = sanitizeForMarkdown(review.attributes.body);
-  const reviewerNickname = sanitizeForMarkdown(review.attributes.reviewerNickname);
+export function formatReviewIssue(
+  review: AscResource<CustomerReviewAttributes>,
+  labelsPrefix = "issue-forge"
+): IssueCandidate {
+  const attrs = review.attributes ?? {};
+  const rating = attrs.rating ?? 0;
+  const title = sanitize(attrs.title);
+  const body = sanitize(attrs.body);
 
   const labels = [labelsPrefix, `${labelsPrefix}:review`, `star:${rating}`];
-  if (rating <= 2) {
-    labels.push("priority:critical");
-  } else {
-    labels.push("priority:normal");
-  }
+  labels.push(rating <= 2 ? "priority:critical" : "priority:normal");
 
-  const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
-  const date = new Date(createdDate).toISOString().split("T")[0];
+  const stars = "★".repeat(rating) + "☆".repeat(Math.max(0, 5 - rating));
 
-  const issueBody = `## App Store レビュー
+  const table = detailsTable([
+    ["Rating", `${stars} (${rating}/5)`],
+    ["Reviewer", attrs.reviewerNickname],
+    ["Territory", attrs.territory],
+    ["Posted", isoDate(attrs.createdDate)],
+  ]);
 
-| 項目 | 内容 |
-|------|------|
-| 評価 | ${stars} (${rating}/5) |
-| レビュアー | ${reviewerNickname} |
-| バージョン | v${appVersion} |
-| 日付 | ${date} |
-
-## タイトル
-
-${title}
-
-## 本文
-
-${body}
-`;
+  const sections = ["## App Store review", "", table];
+  if (title) sections.push("", `### ${title}`);
+  if (body) sections.push("", body);
 
   return {
     sourceType: "review",
-    title: `[Review] ★${rating} 「${title}」`,
-    body: issueBody,
+    title: `[Review] ${rating}★ ${titleExcerpt(attrs.title) || "(no title)"}`,
+    body: sections.join("\n"),
     labels,
     dedup: { strategy: "create-once", key: review.id },
   };
@@ -69,34 +41,25 @@ export class AppStoreReviewsSource implements Source {
   readonly name = "appstore-reviews";
 
   constructor(
+    private readonly client: AscClient,
     private readonly appId: string,
-    private readonly issuerId: string,
-    private readonly keyId: string,
-    private readonly privateKey: string,
-    private readonly appVersion: string = "",
-    private readonly intervalHours: number = 24,
-    private readonly labelsPrefix: string = "issue-forge",
+    private readonly intervalHours: number,
+    private readonly labelsPrefix = "issue-forge"
   ) {}
 
   async fetch(): Promise<IssueCandidate[]> {
-    const token = generateAscToken(this.issuerId, this.keyId, this.privateKey);
-    const url = `https://api.appstoreconnect.apple.com/v1/apps/${this.appId}/customerReviews?sort=-createdDate&limit=50`;
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-    });
+    const response = await this.client.get<AscListResponse<CustomerReviewAttributes>>(
+      `/v1/apps/${this.appId}/customerReviews`,
+      { sort: "-createdDate", limit: 50 }
+    );
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new Error(`App Store Connect API error: ${response.status} ${response.statusText}${body ? ` — ${body}` : ""}`);
-    }
-
-    const data = (await response.json()) as { data: AppStoreReview[] };
     const cutoff = Date.now() - this.intervalHours * 60 * 60 * 1000;
-    return data.data
-      .filter((review) => new Date(review.attributes.createdDate).getTime() >= cutoff)
-      .map((review) => formatReviewIssue(review, this.appVersion, this.labelsPrefix));
+
+    return response.data
+      .filter((review) => {
+        const created = review.attributes?.createdDate;
+        return created ? new Date(created).getTime() >= cutoff : true;
+      })
+      .map((review) => formatReviewIssue(review, this.labelsPrefix));
   }
 }

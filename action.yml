@@ -1,14 +1,17 @@
 name: 'IssueForge'
-description: 'Automatically create GitHub Issues from App Store Connect feedback'
-author: 'hakaru'
+description: 'Turn App Store Connect and TestFlight feedback into GitHub Issues'
+author: 'FireBall1725'
 branding:
   icon: 'alert-circle'
   color: 'blue'
 
 inputs:
   app-store-app-id:
-    description: 'App Store Connect Apple ID (numeric)'
-    required: true
+    description: 'App Store Connect Apple ID (numeric). Optional if bundle-id is set.'
+    required: false
+  bundle-id:
+    description: 'Bundle identifier, resolved to the numeric app ID. Optional if app-store-app-id is set.'
+    required: false
   asc-issuer-id:
     description: 'App Store Connect API Issuer ID'
     required: true
@@ -19,21 +22,25 @@ inputs:
     description: 'App Store Connect API Private Key (.p8 content)'
     required: true
   sources:
-    description: 'Comma-separated list of sources to enable (reviews,crashes,submission)'
+    description: 'Comma-separated sources: testflight-crashes, testflight-feedback, reviews, submission, diagnostics'
     required: false
-    default: 'reviews,crashes,submission'
+    default: 'testflight-crashes,testflight-feedback,submission'
   github-token:
     description: 'GitHub token for creating issues'
     required: false
     default: ${{ github.token }}
   interval-hours:
-    description: 'Time window in hours to fetch data for'
+    description: 'Only file feedback newer than this many hours'
     required: false
-    default: '12'
+    default: '24'
   labels-prefix:
     description: 'Prefix for auto-created labels'
     required: false
     default: 'issue-forge'
+  diagnostic-types:
+    description: 'Diagnostic signature types to collect: HANGS, DISK_WRITES, LAUNCHES'
+    required: false
+    default: 'HANGS'
 
 outputs:
   issues-created:

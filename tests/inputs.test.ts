@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@actions/core", () => ({
   getInput: vi.fn(),
@@ -8,84 +8,115 @@ vi.mock("@actions/core", () => ({
 }));
 
 import * as core from "@actions/core";
-import { parseInputs } from "../src/inputs";
+import { parseInputs } from "../src/inputs.js";
+
+const PEM = "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----";
+
+const BASE: Record<string, string> = {
+  "app-store-app-id": "6757945099",
+  "asc-issuer-id": "issuer-123",
+  "asc-key-id": "KEY123",
+  "asc-private-key": PEM,
+  sources: "testflight-crashes,testflight-feedback,submission",
+  "github-token": "ghp_test",
+  "interval-hours": "24",
+  "labels-prefix": "issue-forge",
+  "diagnostic-types": "HANGS",
+};
+
+function withInputs(overrides: Record<string, string> = {}) {
+  const merged = { ...BASE, ...overrides };
+  vi.mocked(core.getInput).mockImplementation((name: string) => merged[name] ?? "");
+}
 
 describe("parseInputs", () => {
   beforeEach(() => {
-    vi.mocked(core.getInput).mockImplementation((name: string) => {
-      const inputs: Record<string, string> = {
-        "app-store-app-id": "6757945099",
-        "asc-issuer-id": "issuer-123",
-        "asc-key-id": "KEY123",
-        "asc-private-key": "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----",
-        "sources": "reviews,crashes,submission",
-        "github-token": "ghp_test",
-        "interval-hours": "12",
-        "labels-prefix": "issue-forge",
-      };
-      return inputs[name] ?? "";
-    });
-    process.env.GITHUB_REPOSITORY = "hakaru/1Take";
+    vi.mocked(core.warning).mockClear();
+    withInputs();
+    process.env.GITHUB_REPOSITORY = "FireBall1725/librarium-ios";
   });
 
   it("parses valid inputs", () => {
     const inputs = parseInputs();
     expect(inputs.appStoreAppId).toBe("6757945099");
-    expect(inputs.sources).toEqual(["reviews", "crashes", "submission"]);
-    expect(inputs.intervalHours).toBe(12);
-    expect(inputs.owner).toBe("hakaru");
-    expect(inputs.repo).toBe("1Take");
+    expect(inputs.sources).toEqual([
+      "testflight-crashes",
+      "testflight-feedback",
+      "submission",
+    ]);
+    expect(inputs.intervalHours).toBe(24);
+    expect(inputs.owner).toBe("FireBall1725");
+    expect(inputs.repo).toBe("librarium-ios");
   });
 
-  it("calls setSecret for private key", () => {
+  it("masks the credentials", () => {
     parseInputs();
-    expect(core.setSecret).toHaveBeenCalled();
+    expect(core.setSecret).toHaveBeenCalledWith(PEM);
   });
 
-  it("throws for non-numeric app-store-app-id", () => {
-    vi.mocked(core.getInput).mockImplementation((name: string) => {
-      if (name === "app-store-app-id") return "abc";
-      if (name === "asc-private-key") return "-----BEGIN PRIVATE KEY-----\ntest";
-      return "valid";
-    });
-    process.env.GITHUB_REPOSITORY = "o/r";
-    expect(() => parseInputs()).toThrow();
-  });
-
-  it("filters unknown source names with warning", () => {
-    vi.mocked(core.getInput).mockImplementation((name: string) => {
-      if (name === "sources") return "reviews,unknown,crashes";
-      if (name === "app-store-app-id") return "123";
-      if (name === "asc-private-key") return "-----BEGIN PRIVATE KEY-----\ntest";
-      return "valid";
-    });
-    process.env.GITHUB_REPOSITORY = "o/r";
+  it("accepts a bundle-id instead of a numeric app id", () => {
+    withInputs({ "app-store-app-id": "", "bundle-id": "ca.fireball1725.librarium-ios" });
     const inputs = parseInputs();
-    expect(inputs.sources).toEqual(["reviews", "crashes"]);
-    expect(core.warning).toHaveBeenCalled();
+    expect(inputs.appStoreAppId).toBe("");
+    expect(inputs.bundleId).toBe("ca.fireball1725.librarium-ios");
   });
 
-  it("falls back to default interval-hours for invalid value", () => {
-    vi.mocked(core.getInput).mockImplementation((name: string) => {
-      if (name === "interval-hours") return "abc";
-      if (name === "app-store-app-id") return "123";
-      if (name === "asc-private-key") return "-----BEGIN PRIVATE KEY-----\ntest";
-      return "valid";
-    });
-    process.env.GITHUB_REPOSITORY = "o/r";
-    const inputs = parseInputs();
-    expect(inputs.intervalHours).toBe(12);
+  it("throws when neither app id nor bundle id is given", () => {
+    withInputs({ "app-store-app-id": "", "bundle-id": "" });
+    expect(() => parseInputs()).toThrow(/either app-store-app-id or bundle-id/);
   });
 
-  it("falls back to default labels-prefix for invalid characters", () => {
-    vi.mocked(core.getInput).mockImplementation((name: string) => {
-      if (name === "labels-prefix") return "bad/prefix<>";
-      if (name === "app-store-app-id") return "123";
-      if (name === "asc-private-key") return "-----BEGIN PRIVATE KEY-----\ntest";
-      return "valid";
-    });
-    process.env.GITHUB_REPOSITORY = "o/r";
+  it("throws for a non-numeric app-store-app-id", () => {
+    withInputs({ "app-store-app-id": "abc" });
+    expect(() => parseInputs()).toThrow(/must be numeric/);
+  });
+
+  it("throws for a malformed bundle-id", () => {
+    withInputs({ "app-store-app-id": "", "bundle-id": "not a bundle id" });
+    expect(() => parseInputs()).toThrow(/Invalid bundle-id/);
+  });
+
+  it("throws when the private key is not PEM", () => {
+    withInputs({ "asc-private-key": "just a string" });
+    expect(() => parseInputs()).toThrow(/valid PEM private key/);
+  });
+
+  it("drops unknown source names with a warning", () => {
+    withInputs({ sources: "reviews,crashes,submission" });
     const inputs = parseInputs();
-    expect(inputs.labelsPrefix).toBe("issue-forge");
+    expect(inputs.sources).toEqual(["reviews", "submission"]);
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("crashes"));
+  });
+
+  it("falls back to the default interval for an unparseable value", () => {
+    withInputs({ "interval-hours": "abc" });
+    expect(parseInputs().intervalHours).toBe(24);
+  });
+
+  it("clamps a zero interval to one hour", () => {
+    withInputs({ "interval-hours": "0" });
+    expect(parseInputs().intervalHours).toBe(1);
+  });
+
+  it("falls back to the default labels-prefix for invalid characters", () => {
+    withInputs({ "labels-prefix": "bad/prefix<>" });
+    expect(parseInputs().labelsPrefix).toBe("issue-forge");
+  });
+
+  it("keeps a valid custom labels-prefix", () => {
+    withInputs({ "labels-prefix": "librarium-bot" });
+    expect(parseInputs().labelsPrefix).toBe("librarium-bot");
+  });
+
+  it("uppercases diagnostic types and rejects CRASH", () => {
+    withInputs({ "diagnostic-types": "hangs,crash,launches" });
+    const inputs = parseInputs();
+    expect(inputs.diagnosticTypes).toEqual(["HANGS", "LAUNCHES"]);
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("CRASH"));
+  });
+
+  it("throws when GITHUB_REPOSITORY is missing", () => {
+    delete process.env.GITHUB_REPOSITORY;
+    expect(() => parseInputs()).toThrow(/GITHUB_REPOSITORY/);
   });
 });

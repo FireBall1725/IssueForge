@@ -17,3 +17,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
+      # The action runs dist/index.js, not src/. A stale bundle ships old
+      # behaviour under a new tag, which is how upstream shipped a crash source
+      # that could never work.
+      - name: Verify dist matches src
+        run: git diff --exit-code dist/ || (echo "dist/ is stale. Run npm run build and commit it." && exit 1)
