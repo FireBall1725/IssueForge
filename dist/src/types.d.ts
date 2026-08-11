@@ -1,4 +1,4 @@
-export type SourceType = "review" | "appstore-crash" | "submission";
+export type SourceType = "review" | "submission" | "testflight-crash" | "testflight-feedback" | "diagnostic";
 export type DedupConfig = {
     strategy: "merge";
     key: string;
@@ -29,6 +29,7 @@ export interface SourceResult {
 }
 export interface ActionInputs {
     appStoreAppId: string;
+    bundleId: string;
     ascIssuerId: string;
     ascKeyId: string;
     ascPrivateKey: string;
@@ -36,6 +37,7 @@ export interface ActionInputs {
     githubToken: string;
     intervalHours: number;
     labelsPrefix: string;
+    diagnosticTypes: string[];
     owner: string;
     repo: string;
 }

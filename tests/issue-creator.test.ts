@@ -1,15 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { DedupIndex } from "../src/github/dedup.js";
 import { processCandidate } from "../src/github/issue-creator.js";
 import type { IssueCandidate } from "../src/types.js";
 
-function createMockOctokit(searchResults: any[] = []) {
+function createMockOctokit() {
   return {
     rest: {
-      search: {
-        issuesAndPullRequests: vi.fn().mockResolvedValue({
-          data: { total_count: searchResults.length, items: searchResults },
-        }),
-      },
       issues: {
         create: vi.fn().mockResolvedValue({ data: { number: 99 } }),
         createComment: vi.fn().mockResolvedValue({ data: {} }),
@@ -18,67 +14,137 @@ function createMockOctokit(searchResults: any[] = []) {
   };
 }
 
-describe("processCandidate", () => {
-  const owner = "hakaru";
-  const repo = "1Take";
+const owner = "FireBall1725";
+const repo = "librarium-ios";
 
-  it("creates new issue for merge strategy when no existing issue", async () => {
-    const octokit = createMockOctokit([]);
+describe("processCandidate", () => {
+  it("creates a new issue for merge strategy when nothing matches", async () => {
+    const octokit = createMockOctokit();
     const candidate: IssueCandidate = {
-      sourceType: "appstore-crash",
-      title: "[AppStore Crash] EXC_BAD_ACCESS",
+      sourceType: "diagnostic",
+      title: "[Hang] main thread",
       body: "Stack trace...",
-      labels: ["issue-forge", "issue-forge:appstore-crash"],
-      dedup: { strategy: "merge", key: "crash-123" },
+      labels: ["issue-forge", "issue-forge:diagnostic"],
+      dedup: { strategy: "merge", key: "sig-123" },
     };
-    const result = await processCandidate(octokit as any, owner, repo, candidate);
+
+    const result = await processCandidate(
+      octokit as never,
+      owner,
+      repo,
+      candidate,
+      DedupIndex.fromEntries([])
+    );
+
     expect(result).toBe("created");
     expect(octokit.rest.issues.create).toHaveBeenCalledOnce();
   });
 
-  it("adds comment for merge strategy when existing issue found", async () => {
-    const octokit = createMockOctokit([
-      { number: 42, body: "<!-- issue-forge:appstore-crash:crash-123 -->" },
-    ]);
+  it("comments on the existing issue for merge strategy", async () => {
+    const octokit = createMockOctokit();
     const candidate: IssueCandidate = {
-      sourceType: "appstore-crash",
-      title: "[AppStore Crash] EXC_BAD_ACCESS",
+      sourceType: "diagnostic",
+      title: "[Hang] main thread",
       body: "Updated stack trace...",
-      labels: ["issue-forge", "issue-forge:appstore-crash"],
-      dedup: { strategy: "merge", key: "crash-123" },
+      labels: ["issue-forge", "issue-forge:diagnostic"],
+      dedup: { strategy: "merge", key: "sig-123" },
     };
-    const result = await processCandidate(octokit as any, owner, repo, candidate);
+
+    const result = await processCandidate(
+      octokit as never,
+      owner,
+      repo,
+      candidate,
+      DedupIndex.fromEntries([["diagnostic:sig-123", 42]])
+    );
+
     expect(result).toBe("updated");
-    expect(octokit.rest.issues.createComment).toHaveBeenCalledOnce();
+    expect(octokit.rest.issues.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ issue_number: 42 })
+    );
+    expect(octokit.rest.issues.create).not.toHaveBeenCalled();
   });
 
-  it("skips for create-once strategy when existing issue found", async () => {
-    const octokit = createMockOctokit([
-      { number: 42, body: "<!-- issue-forge:review:rev-456 -->" },
-    ]);
+  it("skips create-once when the key was already filed", async () => {
+    const octokit = createMockOctokit();
     const candidate: IssueCandidate = {
-      sourceType: "review",
-      title: "[Review] ★2",
-      body: "Review text",
-      labels: ["issue-forge", "issue-forge:review"],
-      dedup: { strategy: "create-once", key: "rev-456" },
+      sourceType: "testflight-crash",
+      title: "[TestFlight Crash] iPhone17,1",
+      body: "Crash",
+      labels: ["issue-forge", "issue-forge:testflight-crash"],
+      dedup: { strategy: "create-once", key: "fb-456" },
     };
-    const result = await processCandidate(octokit as any, owner, repo, candidate);
+
+    const result = await processCandidate(
+      octokit as never,
+      owner,
+      repo,
+      candidate,
+      DedupIndex.fromEntries([["testflight-crash:fb-456", 7]])
+    );
+
     expect(result).toBe("skipped");
     expect(octokit.rest.issues.create).not.toHaveBeenCalled();
   });
 
-  it("always creates for always-new strategy without searching", async () => {
-    const octokit = createMockOctokit([]);
+  it("appends the dedup marker to the created body", async () => {
+    const octokit = createMockOctokit();
+    const candidate: IssueCandidate = {
+      sourceType: "review",
+      title: "[Review] 2★ meh",
+      body: "Review text",
+      labels: ["issue-forge", "issue-forge:review"],
+      dedup: { strategy: "create-once", key: "rev-1" },
+    };
+
+    await processCandidate(octokit as never, owner, repo, candidate, DedupIndex.fromEntries([]));
+
+    expect(octokit.rest.issues.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining("<!-- issue-forge:review:rev-1 -->"),
+      })
+    );
+  });
+
+  it("records the created key so a repeat in the same run dedups", async () => {
+    const octokit = createMockOctokit();
+    const index = DedupIndex.fromEntries([]);
+    const candidate: IssueCandidate = {
+      sourceType: "review",
+      title: "[Review] 2★ meh",
+      body: "Review text",
+      labels: ["issue-forge"],
+      dedup: { strategy: "create-once", key: "rev-1" },
+    };
+
+    await processCandidate(octokit as never, owner, repo, candidate, index);
+    const second = await processCandidate(octokit as never, owner, repo, candidate, index);
+
+    expect(second).toBe("skipped");
+    expect(octokit.rest.issues.create).toHaveBeenCalledOnce();
+  });
+
+  it("creates without a marker for always-new", async () => {
+    const octokit = createMockOctokit();
     const candidate: IssueCandidate = {
       sourceType: "submission",
-      title: "[Submission] App rejected",
-      body: "Rejection reason details",
+      title: "[Submission] v1 Rejected",
+      body: "Rejection details",
       labels: ["issue-forge", "issue-forge:submission"],
       dedup: { strategy: "always-new" },
     };
-    const result = await processCandidate(octokit as any, owner, repo, candidate);
+
+    const result = await processCandidate(
+      octokit as never,
+      owner,
+      repo,
+      candidate,
+      DedupIndex.fromEntries([])
+    );
+
     expect(result).toBe("created");
-    expect(octokit.rest.search.issuesAndPullRequests).not.toHaveBeenCalled();
+    expect(octokit.rest.issues.create).toHaveBeenCalledWith(
+      expect.objectContaining({ body: "Rejection details" })
+    );
   });
 });

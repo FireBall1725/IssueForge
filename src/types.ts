@@ -1,8 +1,15 @@
-export type SourceType = "review" | "appstore-crash" | "submission";
+export type SourceType =
+  | "review"
+  | "submission"
+  | "testflight-crash"
+  | "testflight-feedback"
+  | "diagnostic";
+
 export type DedupConfig =
   | { strategy: "merge"; key: string }
   | { strategy: "create-once"; key: string }
   | { strategy: "always-new" };
+
 export interface IssueCandidate {
   sourceType: SourceType;
   title: string;
@@ -10,10 +17,12 @@ export interface IssueCandidate {
   labels: string[];
   dedup: DedupConfig;
 }
+
 export interface Source {
   name: string;
   fetch(): Promise<IssueCandidate[]>;
 }
+
 export interface SourceResult {
   sourceName: string;
   success: boolean;
@@ -25,6 +34,7 @@ export interface SourceResult {
 
 export interface ActionInputs {
   appStoreAppId: string;
+  bundleId: string;
   ascIssuerId: string;
   ascKeyId: string;
   ascPrivateKey: string;
@@ -32,6 +42,7 @@ export interface ActionInputs {
   githubToken: string;
   intervalHours: number;
   labelsPrefix: string;
+  diagnosticTypes: string[];
   owner: string;
   repo: string;
 }

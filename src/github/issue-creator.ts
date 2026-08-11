@@ -1,6 +1,6 @@
 import type { Octokit } from "@octokit/rest";
 import type { IssueCandidate } from "../types.js";
-import { buildDedupMarker, findExistingIssue } from "./dedup.js";
+import { buildDedupMarker, type DedupIndex } from "./dedup.js";
 
 export type ProcessResult = "created" | "updated" | "skipped";
 
@@ -8,7 +8,8 @@ export async function processCandidate(
   octokit: Octokit,
   owner: string,
   repo: string,
-  candidate: IssueCandidate
+  candidate: IssueCandidate,
+  index: DedupIndex
 ): Promise<ProcessResult> {
   const { dedup } = candidate;
 
@@ -17,35 +18,44 @@ export async function processCandidate(
     return "created";
   }
 
-  const existingIssueNumber = await findExistingIssue(
-    octokit, owner, repo, candidate.sourceType, dedup.key
-  );
+  const existing = index.find(candidate.sourceType, dedup.key);
 
-  if (existingIssueNumber !== null) {
+  if (existing !== null) {
     if (dedup.strategy === "merge") {
       await octokit.rest.issues.createComment({
-        owner, repo, issue_number: existingIssueNumber,
-        body: `## Update\n\n${candidate.body}`,
+        owner,
+        repo,
+        issue_number: existing,
+        body: `## Still happening\n\n${candidate.body}`,
       });
       return "updated";
     }
     return "skipped";
   }
 
-  await createIssue(octokit, owner, repo, candidate);
+  const created = await createIssue(octokit, owner, repo, candidate);
+  index.record(candidate.sourceType, dedup.key, created);
   return "created";
 }
 
 async function createIssue(
-  octokit: Octokit, owner: string, repo: string, candidate: IssueCandidate
-): Promise<void> {
-  const marker = candidate.dedup.strategy !== "always-new"
-    ? `\n\n${buildDedupMarker(candidate.sourceType, candidate.dedup.key)}`
-    : "";
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  candidate: IssueCandidate
+): Promise<number> {
+  const marker =
+    candidate.dedup.strategy !== "always-new"
+      ? `\n\n${buildDedupMarker(candidate.sourceType, candidate.dedup.key)}`
+      : "";
 
-  await octokit.rest.issues.create({
-    owner, repo, title: candidate.title,
+  const { data } = await octokit.rest.issues.create({
+    owner,
+    repo,
+    title: candidate.title,
     body: `${candidate.body}${marker}`,
     labels: candidate.labels,
   });
+
+  return data.number;
 }

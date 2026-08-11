@@ -1,19 +1,21 @@
 import * as core from "@actions/core";
 import { Octokit } from "@octokit/rest";
-import type { Source, IssueCandidate, SourceResult } from "./types.js";
-import { parseInputs } from "./inputs.js";
-import { ensureLabels } from "./github/labels.js";
+import { resolveAppIdByBundleId } from "./asc/app.js";
+import { AscClient } from "./asc/client.js";
+import { DedupIndex } from "./github/dedup.js";
 import { processCandidate } from "./github/issue-creator.js";
+import { ensureLabels } from "./github/labels.js";
+import { parseInputs } from "./inputs.js";
 import { AppStoreReviewsSource } from "./sources/appstore-reviews.js";
-import { AppStoreCrashesSource } from "./sources/appstore-crashes.js";
 import { AppStoreSubmissionSource } from "./sources/appstore-submission.js";
+import { DiagnosticsSource } from "./sources/diagnostics.js";
+import { TestFlightCrashesSource } from "./sources/testflight-crashes.js";
+import { TestFlightScreenshotsSource } from "./sources/testflight-screenshots.js";
+import type { ActionInputs, IssueCandidate, Source, SourceResult } from "./types.js";
 
 type ProcessFn = (candidate: IssueCandidate) => Promise<string>;
 
-export async function runSources(
-  sources: Source[],
-  processFn: ProcessFn
-): Promise<SourceResult[]> {
+export async function runSources(sources: Source[], processFn: ProcessFn): Promise<SourceResult[]> {
   const results: SourceResult[] = [];
 
   for (const source of sources) {
@@ -31,11 +33,24 @@ export async function runSources(
       }
 
       core.info(`[${source.name}] created=${created} updated=${updated} skipped=${skipped}`);
-      results.push({ sourceName: source.name, success: true, issuesCreated: created, issuesUpdated: updated, issuesSkipped: skipped });
+      results.push({
+        sourceName: source.name,
+        success: true,
+        issuesCreated: created,
+        issuesUpdated: updated,
+        issuesSkipped: skipped,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       core.warning(`[${source.name}] failed: ${message}`);
-      results.push({ sourceName: source.name, success: false, issuesCreated: 0, issuesUpdated: 0, issuesSkipped: 0, error: message });
+      results.push({
+        sourceName: source.name,
+        success: false,
+        issuesCreated: 0,
+        issuesUpdated: 0,
+        issuesSkipped: 0,
+        error: message,
+      });
     }
   }
 
@@ -43,7 +58,10 @@ export async function runSources(
 }
 
 export function buildSummary(results: SourceResult[]): string {
-  let totalCreated = 0, totalUpdated = 0, totalSkipped = 0;
+  let totalCreated = 0;
+  let totalUpdated = 0;
+  let totalSkipped = 0;
+
   const rows = results.map((r) => {
     totalCreated += r.issuesCreated;
     totalUpdated += r.issuesUpdated;
@@ -62,41 +80,47 @@ export function buildSummary(results: SourceResult[]): string {
   ].join("\n");
 }
 
+export function buildSources(client: AscClient, appId: string, inputs: ActionInputs): Source[] {
+  const sourceMap: Record<string, () => Source> = {
+    "testflight-crashes": () =>
+      new TestFlightCrashesSource(client, appId, inputs.intervalHours, inputs.labelsPrefix),
+    "testflight-feedback": () =>
+      new TestFlightScreenshotsSource(client, appId, inputs.intervalHours, inputs.labelsPrefix),
+    reviews: () => new AppStoreReviewsSource(client, appId, inputs.intervalHours, inputs.labelsPrefix),
+    submission: () => new AppStoreSubmissionSource(client, appId, inputs.labelsPrefix),
+    diagnostics: () =>
+      new DiagnosticsSource(client, appId, inputs.diagnosticTypes, inputs.labelsPrefix),
+  };
+
+  return inputs.sources.filter((s) => s in sourceMap).map((s) => sourceMap[s]());
+}
+
 async function main(): Promise<void> {
   const inputs = parseInputs();
   const octokit = new Octokit({ auth: inputs.githubToken });
+  const client = new AscClient({
+    issuerId: inputs.ascIssuerId,
+    keyId: inputs.ascKeyId,
+    privateKey: inputs.ascPrivateKey,
+  });
 
-  // Ensure labels exist
+  const appId = inputs.appStoreAppId || (await resolveAppIdByBundleId(client, inputs.bundleId));
+  if (!inputs.appStoreAppId) {
+    core.info(`Resolved bundle-id ${inputs.bundleId} to app ${appId}`);
+  }
+
   await ensureLabels(octokit, inputs.owner, inputs.repo, inputs.labelsPrefix);
 
-  // Build source array based on enabled sources
-  const sourceMap: Record<string, () => Source> = {
-    reviews: () => new AppStoreReviewsSource(
-      inputs.appStoreAppId, inputs.ascIssuerId, inputs.ascKeyId, inputs.ascPrivateKey,
-      "", inputs.intervalHours, inputs.labelsPrefix
-    ),
-    crashes: () => new AppStoreCrashesSource(
-      inputs.appStoreAppId, inputs.ascIssuerId, inputs.ascKeyId, inputs.ascPrivateKey,
-      inputs.labelsPrefix
-    ),
-    submission: () => new AppStoreSubmissionSource(
-      inputs.appStoreAppId, inputs.ascIssuerId, inputs.ascKeyId, inputs.ascPrivateKey,
-      inputs.labelsPrefix
-    ),
-  };
+  const index = await DedupIndex.load(octokit, inputs.owner, inputs.repo, inputs.labelsPrefix);
+  core.info(`Dedup index holds ${index.size} previously filed markers`);
 
-  const sources = inputs.sources
-    .filter((s) => s in sourceMap)
-    .map((s) => sourceMap[s]());
-
+  const sources = buildSources(client, appId, inputs);
   core.info(`IssueForge: ${sources.length} sources enabled (${inputs.sources.join(", ")})`);
 
-  // Run all sources
   const processFn: ProcessFn = (candidate) =>
-    processCandidate(octokit, inputs.owner, inputs.repo, candidate);
+    processCandidate(octokit, inputs.owner, inputs.repo, candidate, index);
   const results = await runSources(sources, processFn);
 
-  // Set outputs
   const totalCreated = results.reduce((sum, r) => sum + r.issuesCreated, 0);
   const totalUpdated = results.reduce((sum, r) => sum + r.issuesUpdated, 0);
   const totalSkipped = results.reduce((sum, r) => sum + r.issuesSkipped, 0);
@@ -104,19 +128,15 @@ async function main(): Promise<void> {
   core.setOutput("issues-updated", totalUpdated.toString());
   core.setOutput("issues-skipped", totalSkipped.toString());
 
-  // Write summary
-  const summary = buildSummary(results);
   core.info(`Done. created=${totalCreated} updated=${totalUpdated} skipped=${totalSkipped}`);
-  await core.summary.addRaw(summary).write();
+  await core.summary.addRaw(buildSummary(results)).write();
 
-  // Fail if all sources failed
   const allFailed = results.length > 0 && results.every((r) => !r.success);
   if (allFailed) {
     core.setFailed("All sources failed");
   }
 }
 
-// Only run main() when not in test environment
 if (!process.env.VITEST) {
   main().catch((err) => {
     core.setFailed(err instanceof Error ? err.message : String(err));

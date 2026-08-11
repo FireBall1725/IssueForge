@@ -1,51 +1,61 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@actions/core", () => ({
   info: vi.fn(),
   warning: vi.fn(),
 }));
 
-import { ensureLabels, buildLabelDefinitions } from "../src/github/labels";
+import { buildLabelDefinitions, ensureLabels } from "../src/github/labels.js";
+
+function mockOctokit(existing: Array<{ name: string }>) {
+  const createLabel = vi.fn().mockResolvedValue({});
+  return {
+    octokit: {
+      paginate: vi.fn().mockResolvedValue(existing),
+      rest: { issues: { listLabelsForRepo: vi.fn(), createLabel } },
+    },
+    createLabel,
+  };
+}
 
 describe("buildLabelDefinitions", () => {
-  it("generates labels with prefix", () => {
-    const labels = buildLabelDefinitions("issue-forge");
-    expect(labels).toContainEqual(expect.objectContaining({ name: "issue-forge" }));
-    expect(labels).toContainEqual(expect.objectContaining({ name: "issue-forge:review" }));
-    expect(labels).toContainEqual(expect.objectContaining({ name: "issue-forge:appstore-crash" }));
-    expect(labels).toContainEqual(expect.objectContaining({ name: "issue-forge:submission" }));
+  it("covers every source type", () => {
+    const names = buildLabelDefinitions("issue-forge").map((l) => l.name);
+    expect(names).toEqual([
+      "issue-forge",
+      "issue-forge:testflight-crash",
+      "issue-forge:testflight-feedback",
+      "issue-forge:review",
+      "issue-forge:submission",
+      "issue-forge:diagnostic",
+    ]);
   });
 
-  it("uses custom prefix", () => {
-    const labels = buildLabelDefinitions("my-prefix");
-    expect(labels[0].name).toBe("my-prefix");
-    expect(labels[1].name).toBe("my-prefix:review");
+  it("applies a custom prefix to every label", () => {
+    const names = buildLabelDefinitions("my-prefix").map((l) => l.name);
+    expect(names.every((n) => n === "my-prefix" || n.startsWith("my-prefix:"))).toBe(true);
   });
 });
 
 describe("ensureLabels", () => {
-  it("creates missing labels", async () => {
-    const mockOctokit = {
-      rest: { issues: {
-        listLabelsForRepo: vi.fn().mockResolvedValue({ data: [] }),
-        createLabel: vi.fn().mockResolvedValue({}),
-      }},
-    };
-    await ensureLabels(mockOctokit as any, "owner", "repo", "issue-forge");
-    expect(mockOctokit.rest.issues.createLabel).toHaveBeenCalled();
+  it("creates the labels that are missing", async () => {
+    const { octokit, createLabel } = mockOctokit([]);
+    await ensureLabels(octokit as never, "owner", "repo", "issue-forge");
+    expect(createLabel).toHaveBeenCalledTimes(buildLabelDefinitions("issue-forge").length);
   });
 
-  it("skips existing labels", async () => {
-    const mockOctokit = {
-      rest: { issues: {
-        listLabelsForRepo: vi.fn().mockResolvedValue({
-          data: [{ name: "issue-forge" }, { name: "issue-forge:review" },
-                 { name: "issue-forge:appstore-crash" }, { name: "issue-forge:submission" }],
-        }),
-        createLabel: vi.fn().mockResolvedValue({}),
-      }},
-    };
-    await ensureLabels(mockOctokit as any, "owner", "repo", "issue-forge");
-    expect(mockOctokit.rest.issues.createLabel).not.toHaveBeenCalled();
+  it("skips labels that already exist", async () => {
+    const { octokit, createLabel } = mockOctokit(buildLabelDefinitions("issue-forge"));
+    await ensureLabels(octokit as never, "owner", "repo", "issue-forge");
+    expect(createLabel).not.toHaveBeenCalled();
+  });
+
+  it("keeps going when one label fails to create", async () => {
+    const { octokit, createLabel } = mockOctokit([]);
+    createLabel.mockRejectedValueOnce(new Error("already exists"));
+    await expect(
+      ensureLabels(octokit as never, "owner", "repo", "issue-forge")
+    ).resolves.toBeUndefined();
+    expect(createLabel).toHaveBeenCalledTimes(buildLabelDefinitions("issue-forge").length);
   });
 });
