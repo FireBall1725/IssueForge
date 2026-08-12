@@ -51,6 +51,31 @@ describe("formatTestFlightFeedbackIssue", () => {
     expect(body).toContain("expire on 2026-08-17");
   });
 
+  it("embeds mirrored screenshots instead of linking Apple", () => {
+    const body = formatTestFlightFeedbackIssue(submission(), {
+      mirrored: [
+        "https://raw.githubusercontent.com/o/r/issue-forge-assets/screenshots/sfb-1/1.png",
+        "https://raw.githubusercontent.com/o/r/issue-forge-assets/screenshots/sfb-1/2.png",
+      ],
+    }).body;
+
+    expect(body).toContain(
+      "![Screenshot 1](https://raw.githubusercontent.com/o/r/issue-forge-assets/screenshots/sfb-1/1.png)"
+    );
+    expect(body).not.toContain("https://example.com/1.png");
+    expect(body).not.toContain("expire on");
+  });
+
+  it("falls back to the Apple link for a screenshot that failed to mirror", () => {
+    const body = formatTestFlightFeedbackIssue(submission(), {
+      mirrored: ["https://raw.githubusercontent.com/o/r/issue-forge-assets/screenshots/sfb-1/1.png"],
+    }).body;
+
+    expect(body).toContain("![Screenshot 1](https://raw.githubusercontent.com/o/r/");
+    expect(body).toContain("[Screenshot 2](https://example.com/2.png)");
+    expect(body).toContain("expire on 2026-08-17");
+  });
+
   it("omits the screenshot section when there are none", () => {
     const body = formatTestFlightFeedbackIssue(submission({ screenshots: [] })).body;
     expect(body).not.toContain("### Screenshots");
@@ -66,12 +91,23 @@ describe("formatTestFlightFeedbackIssue", () => {
     expect(candidate.dedup).toEqual({ strategy: "create-once", key: "sfb-7" });
   });
 
-  it("includes the build and tester when resolved", () => {
-    const body = formatTestFlightFeedbackIssue(submission(), {
-      buildVersion: "110826",
-      testerName: "Sam Tester",
-    }).body;
+  it("includes the build when resolved", () => {
+    const body = formatTestFlightFeedbackIssue(submission(), { buildVersion: "110826" }).body;
     expect(body).toContain("| Build | 110826 |");
-    expect(body).toContain("| Tester | Sam Tester |");
+  });
+
+  it("keeps tester identity out of the issue even when Apple sends it", () => {
+    const withIdentity = submission();
+    Object.assign(withIdentity.attributes!, {
+      email: "sam@example.com",
+      locale: "en-US",
+      timeZone: "America/Chicago",
+    });
+
+    const body = formatTestFlightFeedbackIssue(withIdentity).body;
+    expect(body).not.toContain("| Tester |");
+    expect(body).not.toContain("sam@example.com");
+    expect(body).not.toContain("en-US");
+    expect(body).not.toContain("America/Chicago");
   });
 });
