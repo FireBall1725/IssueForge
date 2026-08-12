@@ -20,7 +20,7 @@ function submission(
       osVersion: "26.1",
       locale: "en-CA",
       devicePlatform: "IOS",
-      batteryPercentage: 0.42,
+      batteryPercentage: 42,
       diskBytesAvailable: 12_884_901_888,
       diskBytesTotal: 128_849_018_880,
       appUptimeInMilliseconds: 45_000,
@@ -53,6 +53,7 @@ describe("formatTestFlightCrashIssue", () => {
     expect(body).toContain("| Device | iPhone17,1 |");
     expect(body).toContain("| OS | 26.1 |");
     expect(body).toContain("| Battery | 42% |");
+    // Apple sends 0-100; treating it as a fraction printed "2500%" in production.
     expect(body).toContain("12.0 GB free of 120.0 GB");
     expect(body).toContain("| Uptime before report | 45s |");
   });

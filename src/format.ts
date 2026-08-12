@@ -64,7 +64,8 @@ export function deviceRows(attrs: BetaFeedbackAttributes): TableRow[] {
     ["Architecture", attrs.architecture],
     ["Connection", attrs.connectionType],
     ["Paired Apple Watch", attrs.pairedAppleWatch],
-    ["Battery", attrs.batteryPercentage !== undefined ? `${Math.round(attrs.batteryPercentage * 100)}%` : ""],
+    // Apple sends this as 0-100 already, not a 0-1 fraction.
+    ["Battery", attrs.batteryPercentage !== undefined ? `${Math.round(attrs.batteryPercentage)}%` : ""],
     ["Disk", disk],
     [
       "Uptime before report",
