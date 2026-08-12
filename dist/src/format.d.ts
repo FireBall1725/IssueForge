@@ -13,5 +13,9 @@ export declare function detailsTable(rows: TableRow[]): string;
 /**
  * The device envelope Apple attaches to every piece of TestFlight feedback. Both
  * crash and screenshot submissions carry it, so both render it the same way.
+ *
+ * Anything that identifies the tester rather than the failure stays out: no name,
+ * no email, no locale, no time zone. A GitHub issue is public the moment the repo
+ * is, and none of it helps reproduce a bug.
  */
 export declare function deviceRows(attrs: BetaFeedbackAttributes): TableRow[];

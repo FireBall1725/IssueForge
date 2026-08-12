@@ -127,6 +127,21 @@ describe("parseInputs", () => {
     expect(parseInputs().dryRun).toBe(false);
   });
 
+  it("keeps asset mirroring off unless it is asked for", () => {
+    const inputs = parseInputs();
+    expect(inputs.mirrorAssets).toBe(false);
+    expect(inputs.assetsBranch).toBe("issue-forge-assets");
+  });
+
+  it("takes a custom assets branch and rejects a nonsense one", () => {
+    withInputs({ "mirror-assets": "true", "assets-branch": "feedback/assets" });
+    expect(parseInputs().assetsBranch).toBe("feedback/assets");
+
+    withInputs({ "assets-branch": "-- not a branch" });
+    expect(parseInputs().assetsBranch).toBe("issue-forge-assets");
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining("assets-branch"));
+  });
+
   it("throws when GITHUB_REPOSITORY is missing", () => {
     delete process.env.GITHUB_REPOSITORY;
     expect(() => parseInputs()).toThrow(/GITHUB_REPOSITORY/);

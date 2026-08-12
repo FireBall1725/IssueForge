@@ -38,6 +38,8 @@ export interface ActionInputs {
     intervalHours: number;
     labelsPrefix: string;
     diagnosticTypes: string[];
+    mirrorAssets: boolean;
+    assetsBranch: string;
     dryRun: boolean;
     owner: string;
     repo: string;

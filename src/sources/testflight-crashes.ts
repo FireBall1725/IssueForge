@@ -1,16 +1,10 @@
 import type { AscClient } from "../asc/client.js";
-import type {
-  AscListResponse,
-  AscResource,
-  BetaFeedbackCrashAttributes,
-  BetaTesterAttributes,
-} from "../asc/types.js";
+import type { AscListResponse, AscResource, BetaFeedbackCrashAttributes } from "../asc/types.js";
 import { detailsTable, deviceRows, isoDate, sanitize, titleExcerpt } from "../format.js";
 import type { IssueCandidate, Source } from "../types.js";
 
 export interface FeedbackContext {
   buildVersion?: string;
-  testerName?: string;
 }
 
 export function formatTestFlightCrashIssue(
@@ -29,7 +23,6 @@ export function formatTestFlightCrashIssue(
   const table = detailsTable([
     ["Submitted", isoDate(attrs.createdDate)],
     ["Build", context.buildVersion],
-    ["Tester", context.testerName ?? attrs.email],
     ...deviceRows(attrs),
   ]);
 
@@ -66,23 +59,19 @@ export function indexIncluded(included: AscResource[] = []): Map<string, AscReso
   return new Map(included.map((resource) => [`${resource.type}:${resource.id}`, resource]));
 }
 
+/**
+ * Only the build comes out of the included resources. The tester relationship is
+ * deliberately not read or requested: their name and email are of no use to
+ * anyone triaging the issue.
+ */
 export function resolveContext(
   submission: Pick<AscResource, "relationships">,
   included: Map<string, AscResource>
 ): FeedbackContext {
   const buildId = submission.relationships?.build?.data?.id;
-  const testerId = submission.relationships?.tester?.data?.id;
-
   const build = buildId ? included.get(`builds:${buildId}`) : undefined;
-  const tester = testerId ? included.get(`betaTesters:${testerId}`) : undefined;
-  const testerAttrs = tester?.attributes as BetaTesterAttributes | undefined;
 
-  const name = [testerAttrs?.firstName, testerAttrs?.lastName].filter(Boolean).join(" ").trim();
-
-  return {
-    buildVersion: build?.attributes?.version as string | undefined,
-    testerName: name || testerAttrs?.email,
-  };
+  return { buildVersion: build?.attributes?.version as string | undefined };
 }
 
 export class TestFlightCrashesSource implements Source {
@@ -98,7 +87,7 @@ export class TestFlightCrashesSource implements Source {
   async fetch(): Promise<IssueCandidate[]> {
     const response = await this.client.get<AscListResponse<BetaFeedbackCrashAttributes>>(
       `/v1/apps/${this.appId}/betaFeedbackCrashSubmissions`,
-      { sort: "-createdDate", limit: 50, include: "build,tester" }
+      { sort: "-createdDate", limit: 50, include: "build" }
     );
 
     const included = indexIncluded(response.included);

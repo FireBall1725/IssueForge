@@ -41,6 +41,14 @@ inputs:
     description: 'Diagnostic signature types to collect: HANGS, DISK_WRITES, LAUNCHES'
     required: false
     default: 'HANGS'
+  mirror-assets:
+    description: 'Copy TestFlight screenshots into an orphan branch and embed them in the issue, instead of linking Apple URLs that expire. Needs contents: write.'
+    required: false
+    default: 'false'
+  assets-branch:
+    description: 'Branch that holds mirrored assets'
+    required: false
+    default: 'issue-forge-assets'
   dry-run:
     description: 'Log what would be filed without writing anything to the repo'
     required: false

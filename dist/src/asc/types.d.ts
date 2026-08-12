@@ -33,15 +33,16 @@ export interface PreReleaseVersionAttributes {
  * Attributes shared by betaFeedbackCrashSubmissions and
  * betaFeedbackScreenshotSubmissions. Apple returns the same device envelope for
  * both; only crashLog / screenshots differ.
+ *
+ * Apple also sends `email`, `locale` and `timeZone` on this payload. They are
+ * left out of the type on purpose so nothing can render them into an issue: a
+ * bug report needs the device, not the person holding it.
  */
 export interface BetaFeedbackAttributes {
     createdDate?: string;
     comment?: string;
-    email?: string;
     deviceModel?: string;
     osVersion?: string;
-    locale?: string;
-    timeZone?: string;
     architecture?: string;
     connectionType?: string;
     pairedAppleWatch?: string;
@@ -69,11 +70,6 @@ export interface BetaFeedbackScreenshotAttributes extends BetaFeedbackAttributes
         width?: number;
         height?: number;
     }>;
-}
-export interface BetaTesterAttributes {
-    firstName?: string;
-    lastName?: string;
-    email?: string;
 }
 export interface DiagnosticSignatureAttributes {
     diagnosticType?: string;

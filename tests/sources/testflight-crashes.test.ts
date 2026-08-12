@@ -18,7 +18,6 @@ function submission(
       comment: "Crashed when I tapped Scan",
       deviceModel: "iPhone17,1",
       osVersion: "26.1",
-      locale: "en-CA",
       devicePlatform: "IOS",
       batteryPercentage: 42,
       diskBytesAvailable: 12_884_901_888,
@@ -56,6 +55,21 @@ describe("formatTestFlightCrashIssue", () => {
     // Apple sends 0-100; treating it as a fraction printed "2500%" in production.
     expect(body).toContain("12.0 GB free of 120.0 GB");
     expect(body).toContain("| Uptime before report | 45s |");
+  });
+
+  it("keeps tester identity out of the issue even when Apple sends it", () => {
+    const withIdentity = submission();
+    Object.assign(withIdentity.attributes!, {
+      email: "sam@example.com",
+      locale: "en-CA",
+      timeZone: "America/Toronto",
+    });
+
+    const body = formatTestFlightCrashIssue(withIdentity).body;
+    expect(body).not.toContain("| Tester |");
+    expect(body).not.toContain("sam@example.com");
+    expect(body).not.toContain("en-CA");
+    expect(body).not.toContain("America/Toronto");
   });
 
   it("links the crash log and warns that the link rots", () => {
@@ -103,7 +117,7 @@ describe("resolveContext", () => {
     },
   ]);
 
-  it("resolves build version and tester name from included resources", () => {
+  it("resolves the build version from included resources", () => {
     const context = resolveContext(
       {
         relationships: {
@@ -113,33 +127,24 @@ describe("resolveContext", () => {
       },
       included
     );
-    expect(context).toEqual({ buildVersion: "110826", testerName: "Sam Tester" });
+    expect(context).toEqual({ buildVersion: "110826" });
   });
 
-  it("falls back to the tester email when there is no name", () => {
-    const noName = indexIncluded([
-      { id: "t2", type: "betaTesters", attributes: { email: "anon@example.com" } },
-    ]);
+  it("ignores the tester relationship entirely", () => {
     const context = resolveContext(
-      { relationships: { tester: { data: { id: "t2", type: "betaTesters" } } } },
-      noName
+      { relationships: { tester: { data: { id: "t1", type: "betaTesters" } } } },
+      included
     );
-    expect(context.testerName).toBe("anon@example.com");
+    expect(JSON.stringify(context)).not.toContain("Sam");
+    expect(JSON.stringify(context)).not.toContain("sam@example.com");
   });
 
   it("returns empty context when relationships are missing", () => {
-    expect(resolveContext({}, included)).toEqual({
-      buildVersion: undefined,
-      testerName: undefined,
-    });
+    expect(resolveContext({}, included)).toEqual({ buildVersion: undefined });
   });
 
-  it("feeds build and tester into the rendered issue", () => {
-    const body = formatTestFlightCrashIssue(submission(), {
-      buildVersion: "110826",
-      testerName: "Sam Tester",
-    }).body;
+  it("feeds the build into the rendered issue", () => {
+    const body = formatTestFlightCrashIssue(submission(), { buildVersion: "110826" }).body;
     expect(body).toContain("| Build | 110826 |");
-    expect(body).toContain("| Tester | Sam Tester |");
   });
 });

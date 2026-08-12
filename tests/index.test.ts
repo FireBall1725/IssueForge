@@ -79,6 +79,8 @@ describe("buildSources", () => {
       intervalHours: 24,
       labelsPrefix: "issue-forge",
       diagnosticTypes: ["HANGS"],
+      mirrorAssets: false,
+      assetsBranch: "issue-forge-assets",
       dryRun: false,
       owner: "o",
       repo: "r",

@@ -11,6 +11,7 @@ export const VALID_SOURCES = new Set([
 ]);
 
 const LABELS_PREFIX_PATTERN = /^[a-zA-Z0-9_:-]+$/;
+const ASSETS_BRANCH_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/;
 const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function parseInputs(): ActionInputs {
@@ -82,6 +83,14 @@ export function parseInputs(): ActionInputs {
 
   const dryRun = (core.getInput("dry-run") || "false").trim().toLowerCase() === "true";
 
+  const mirrorAssets = (core.getInput("mirror-assets") || "false").trim().toLowerCase() === "true";
+
+  let assetsBranch = (core.getInput("assets-branch") || "issue-forge-assets").trim();
+  if (!ASSETS_BRANCH_PATTERN.test(assetsBranch)) {
+    core.warning(`Invalid assets-branch: "${assetsBranch}", using default "issue-forge-assets"`);
+    assetsBranch = "issue-forge-assets";
+  }
+
   const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? "").split("/");
   if (!owner || !repo) {
     throw new Error("GITHUB_REPOSITORY is not set");
@@ -98,6 +107,8 @@ export function parseInputs(): ActionInputs {
     intervalHours,
     labelsPrefix,
     diagnosticTypes,
+    mirrorAssets,
+    assetsBranch,
     dryRun,
     owner,
     repo,

@@ -2,6 +2,7 @@ import * as core from "@actions/core";
 import { Octokit } from "@octokit/rest";
 import { resolveAppIdByBundleId } from "./asc/app.js";
 import { AscClient } from "./asc/client.js";
+import { AssetMirror } from "./github/assets.js";
 import { DedupIndex } from "./github/dedup.js";
 import { processCandidate } from "./github/issue-creator.js";
 import { ensureLabels } from "./github/labels.js";
@@ -80,12 +81,23 @@ export function buildSummary(results: SourceResult[]): string {
   ].join("\n");
 }
 
-export function buildSources(client: AscClient, appId: string, inputs: ActionInputs): Source[] {
+export function buildSources(
+  client: AscClient,
+  appId: string,
+  inputs: ActionInputs,
+  mirror?: AssetMirror
+): Source[] {
   const sourceMap: Record<string, () => Source> = {
     "testflight-crashes": () =>
       new TestFlightCrashesSource(client, appId, inputs.intervalHours, inputs.labelsPrefix),
     "testflight-feedback": () =>
-      new TestFlightScreenshotsSource(client, appId, inputs.intervalHours, inputs.labelsPrefix),
+      new TestFlightScreenshotsSource(
+        client,
+        appId,
+        inputs.intervalHours,
+        inputs.labelsPrefix,
+        mirror
+      ),
     reviews: () => new AppStoreReviewsSource(client, appId, inputs.intervalHours, inputs.labelsPrefix),
     submission: () => new AppStoreSubmissionSource(client, appId, inputs.labelsPrefix),
     diagnostics: () =>
@@ -118,7 +130,16 @@ async function main(): Promise<void> {
   const index = await DedupIndex.load(octokit, inputs.owner, inputs.repo, inputs.labelsPrefix);
   core.info(`Dedup index holds ${index.size} previously filed markers`);
 
-  const sources = buildSources(client, appId, inputs);
+  // Mirroring writes blobs, so dry-run keeps Apple's links and touches nothing.
+  const mirror =
+    inputs.mirrorAssets && !inputs.dryRun
+      ? new AssetMirror(octokit, inputs.owner, inputs.repo, inputs.assetsBranch)
+      : undefined;
+  if (inputs.mirrorAssets && inputs.dryRun) {
+    core.info("dry-run: screenshots stay as Apple links, nothing is mirrored.");
+  }
+
+  const sources = buildSources(client, appId, inputs, mirror);
   core.info(`IssueForge: ${sources.length} sources enabled (${inputs.sources.join(", ")})`);
 
   const processFn: ProcessFn = (candidate) =>
